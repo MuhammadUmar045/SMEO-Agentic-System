@@ -16,6 +16,32 @@
 * [cite_start]**AI/LLM:** LangChain, LangGraph, GPT-4o 
 * **Database:** PostgreSQL, ChromaDB 
 
+## Running the backend
+
+From the `backend/` folder:
+
+1. Create + activate a virtual environment (recommended)
+	- Windows (PowerShell):
+		- `python -m venv .venv`
+		- `.\.venv\Scripts\Activate.ps1`
+	- Windows (cmd):
+		- `python -m venv .venv`
+		- `.\.venv\Scripts\activate.bat`
+
+	Tip (Windows): confirm you're using the backend venv:
+	- PowerShell: `Get-Command python; Get-Command uvicorn`
+	- cmd: `where python` and `where uvicorn`
+	If these point somewhere else, re-activate `backend/.venv`.
+
+2. Install deps into that environment:
+	- `python -m pip install -r requirements.txt`
+
+3. Start API (either works):
+	- `uvicorn main:app --reload`
+	- `uvicorn app.main:app --reload`
+
+Optional (RBAC testing): set `ADMIN_EMAILS` (comma-separated) in `backend/.env` to grant admin access to those accounts.
+
 ## Modules
 1.  **Planner Agent:** Task orchestration [cite: 97]
 2.  **Finance Agent:** Profit/Loss & Forecasting [cite: 99]

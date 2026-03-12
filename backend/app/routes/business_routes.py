@@ -9,8 +9,14 @@ from app.routes.auth_routes import get_current_user
 router = APIRouter(prefix="/business", tags=["Business"])
 
 
+def _require_mongo():
+    if businesses_collection is None:
+        raise HTTPException(status_code=503, detail="MongoDB is not available")
+
+
 @router.post("/register")
 def register_business(payload: BusinessRegisterSchema, current_user: dict = Depends(get_current_user)):
+    _require_mongo()
     owner_uuid = current_user.get("sub")
     if not owner_uuid:
         raise HTTPException(status_code=401, detail="Invalid token")
@@ -41,6 +47,7 @@ def register_business(payload: BusinessRegisterSchema, current_user: dict = Depe
 
 @router.get("/me")
 def get_my_business(current_user: dict = Depends(get_current_user)):
+    _require_mongo()
     owner_uuid = current_user.get("sub")
     if not owner_uuid:
         raise HTTPException(status_code=401, detail="Invalid token")

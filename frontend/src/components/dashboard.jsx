@@ -1,22 +1,78 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import './dashboard.css';
+import { AnimatePresence, motion } from 'framer-motion';
+import RippleButton from './dashboard/ui/RippleButton';
+import ToastHost from './dashboard/ui/ToastHost';
+import Skeleton from './dashboard/ui/Skeleton';
+
+import DashboardLayout from './dashboard/layout/DashboardLayout';
+import Home from './dashboard/sections/Home';
+
+import FinanceSection from './dashboard/sections/FinanceSection';
+import InventorySection from './dashboard/sections/InventorySection';
+import CommsSection from './dashboard/sections/CommsSection';
+import AdminSection from './dashboard/sections/AdminSection';
+import AiSection from './dashboard/sections/AiSection';
+import PlannerWidget from './dashboard/sections/PlannerWidget';
+import OverviewSection from './dashboard/sections/OverviewSection';
+import SettingsSection from './dashboard/sections/SettingsSection';
+import useTheme from '../lib/useTheme';
+import { apiGet, apiPost } from '../lib/api';
+
+function SectionPlaceholder({ title, subtitle }) {
+  return (
+    <div className="rounded-xl border border-border bg-surface p-5">
+      <div className="text-lg font-semibold text-text">{title}</div>
+      <div className="mt-1 text-sm text-muted">{subtitle}</div>
+      <div className="mt-4 grid gap-3 lg:grid-cols-2">
+        <div className="rounded-xl border border-border bg-bg/40 p-4 transition-all duration-300 hover:scale-[1.02]">
+          <div className="text-sm font-semibold text-text">Agent Stream</div>
+          <div className="mt-2 text-sm text-muted">Waiting for FastAPI integration…</div>
+          <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-surface/10">
+            <div className="h-full w-1/2 animate-shimmer bg-[linear-gradient(90deg,transparent,rgba(var(--primary2)/0.35),transparent)]" />
+          </div>
+        </div>
+        <div className="rounded-xl border border-border bg-bg/40 p-4 transition-all duration-300 hover:scale-[1.02]">
+          <div className="text-sm font-semibold text-text">Next Actions</div>
+          <ul className="mt-2 space-y-2 text-sm text-muted">
+            <li>• Connect endpoints: status, approvals, notifications</li>
+            <li>• Enable real-time updates (SSE/WebSockets)</li>
+            <li>• Add audit log + admin controls</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function Dashboard() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [notice, setNotice] = useState('');
-  const [activeSection, setActiveSection] = useState('dashboard');
-  const [business, setBusiness] = useState(null);
-  const [businessName, setBusinessName] = useState('');
-  const [businessIndustry, setBusinessIndustry] = useState('');
-  const [businessCountry, setBusinessCountry] = useState('');
-  const [businessError, setBusinessError] = useState('');
-  const [businessLoading, setBusinessLoading] = useState(false);
+  const [activeSection, setActiveSection] = useState('home');
+  const [uiLoading, setUiLoading] = useState(true);
+  const [toasts, setToasts] = useState([]);
+  const [notifications, setNotifications] = useState(3);
+  const [latestAi, setLatestAi] = useState(null);
+  const [currentPlan, setCurrentPlan] = useState(null);
+  const [selectingPlan, setSelectingPlan] = useState(null);
 
   const navigate = useNavigate();
   const location = useLocation();
   const [token, setToken] = useState(() => localStorage.getItem('access_token'));
+  const { theme, resolvedTheme, setTheme } = useTheme();
+
+  const pushToast = useCallback((toast) => {
+    const id = `${Date.now()}_${Math.random().toString(16).slice(2)}`;
+    const next = { id, variant: toast.variant || 'info', title: toast.title, message: toast.message };
+    setToasts((t) => [next, ...t].slice(0, 4));
+    window.setTimeout(() => {
+      setToasts((t) => t.filter((x) => x.id !== id));
+    }, 3200);
+  }, []);
+
+  const dismissToast = useCallback((id) => {
+    setToasts((t) => t.filter((x) => x.id !== id));
+  }, []);
 
   useEffect(() => {
     // Support redirects that include the token in the URL (e.g. Google OAuth)
@@ -33,22 +89,17 @@ export default function Dashboard() {
     if (urlToken) {
       localStorage.setItem('access_token', urlToken);
       setToken(urlToken);
-      // Clean up URL (remove token from query/hash)
       navigate('/dashboard', { replace: true });
     }
-  }, [location.search, location.hash, navigate, token]);
+  }, [location.hash, location.search, navigate, token]);
 
   useEffect(() => {
-    const stateMessage = location.state?.message;
-    const storedMessage = localStorage.getItem('dashboard_notice');
+    setUiLoading(true);
+    const t = window.setTimeout(() => setUiLoading(false), 320);
+    return () => window.clearTimeout(t);
+  }, [activeSection]);
 
-    if (stateMessage) {
-      setNotice(stateMessage);
-      localStorage.setItem('dashboard_notice', stateMessage);
-    } else if (storedMessage) {
-      setNotice(storedMessage);
-    }
-
+  useEffect(() => {
     if (!token) {
       setLoading(false);
       return;
@@ -56,14 +107,7 @@ export default function Dashboard() {
 
     const fetchUser = async () => {
       try {
-        const res = await fetch('http://localhost:8000/auth/me', {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        });
-
-        if (!res.ok) throw new Error('Failed to fetch user info');
-        const data = await res.json();
+        const data = await apiGet('/auth/me');
         setUser(data);
       } catch (err) {
         console.error(err);
@@ -75,405 +119,155 @@ export default function Dashboard() {
     };
 
     fetchUser();
-  }, [navigate, location.state, token]);
+  }, [navigate, token]);
+
+  const handleLogout = useCallback(() => {
+    localStorage.removeItem('access_token');
+    pushToast({ variant: 'success', title: 'Signed out', message: 'You have been logged out.' });
+    navigate('/');
+  }, [navigate, pushToast]);
+
+  const handleSelectPlan = useCallback(async (planId) => {
+    setSelectingPlan(planId);
+    try {
+      await apiPost('/business/plan', { plan: planId });
+      setCurrentPlan(planId);
+      pushToast({ variant: 'success', title: 'Plan updated', message: `Switched to ${planId} plan.` });
+    } catch (err) {
+      pushToast({ variant: 'warning', title: 'Plan update failed', message: err.message });
+    } finally {
+      setSelectingPlan(null);
+    }
+  }, [pushToast]);
+
+  const goToSignIn = useCallback(() => {
+    navigate('/signin');
+  }, [navigate]);
+
+  const breadcrumbs = useMemo(() => {
+    if (activeSection === 'home') return ['Home', 'Overview'];
+    if (activeSection === 'finance') return ['Home', 'Finance Intelligence'];
+    if (activeSection === 'inventory') return ['Home', 'Inventory Optimization'];
+    if (activeSection === 'comms') return ['Home', 'Customer Comms'];
+    if (activeSection === 'ai') return ['Home', 'AI Assistant'];
+    if (activeSection === 'planner') return ['Home', 'Planner'];
+    if (activeSection === 'overview') return ['Home', 'Subscription'];
+    if (activeSection === 'settings') return ['Home', 'Settings'];
+    return ['Home', 'Admin Monitor'];
+  }, [activeSection]);
+
+  const displayName = user?.name || 'Muhammad Umar Farooq';
+  const userRole = user?.role || 'owner';
 
   useEffect(() => {
-    if (!token) return;
-
-    const fetchBusiness = async () => {
-      try {
-        const res = await fetch('http://localhost:8000/business/me', {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        });
-
-        if (!res.ok) return;
-        const data = await res.json();
-        setBusiness(data?.business || null);
-      } catch {
-        // ignore
-      }
-    };
-
-    fetchBusiness();
-  }, [token]);
-
-  const handleLogout = () => {
-    localStorage.removeItem('access_token');
-    navigate('/');
-  };
-
-  const goToSignIn = () => {
-    navigate('/signin');
-  };
-
-  const registerBusiness = () => {
-    setActiveSection('service');
-    const msg = 'Complete your business profile to unlock services.';
-    setNotice(msg);
-    localStorage.setItem('dashboard_notice', msg);
-  };
-
-  const submitBusiness = async (e) => {
-    e.preventDefault();
-    setBusinessError('');
-
-    if (!token) {
-      setBusinessError('Please sign in first.');
-      return;
+    if (activeSection === 'admin' && userRole !== 'admin') {
+      setActiveSection('home');
     }
-
-    setBusinessLoading(true);
-    try {
-      const res = await fetch('http://localhost:8000/business/register', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          name: businessName,
-          industry: businessIndustry || null,
-          country: businessCountry || null,
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || 'Failed to register business');
-
-      setBusiness(data.business || { name: businessName, industry: businessIndustry, country: businessCountry });
-      const msg = data.message || 'Business registered successfully';
-      setNotice(msg);
-      localStorage.setItem('dashboard_notice', msg);
-    } catch (err) {
-      setBusinessError(err.message);
-    } finally {
-      setBusinessLoading(false);
-    }
-  };
+  }, [activeSection, userRole]);
 
   if (loading) {
     return (
-      <div className="dashboard-container">
-        <p>Loading...</p>
+      <div className="min-h-screen bg-bg px-4 py-8">
+        <div className="mx-auto max-w-4xl">
+          <Skeleton className="h-[420px]" />
+        </div>
       </div>
     );
   }
 
-  const verificationBadge = user?.is_verified ? (
-    <span className="dashboard-badge dashboard-badge--ok">Verified</span>
-  ) : (
-    <span className="dashboard-badge dashboard-badge--warn">Not Verified</span>
-  );
-
-  const sectionTitle =
-    activeSection === 'dashboard'
-      ? 'Dashboard'
-      : activeSection === 'service'
-        ? 'Service'
-        : activeSection === 'ai'
-          ? 'AI Assistant'
-          : 'Profile';
+  const pageKey = `${activeSection}_${token ? 'auth' : 'guest'}`;
 
   return (
-    <div className="dashboard-container">
-      <div className="dashboard-shell">
-        <aside className="dashboard-sidebar">
-          <div className="dashboard-sidebarTop">
-            <div className="dashboard-sidebarBrand">
-              <div className="dashboard-sidebarLogo" aria-hidden="true">
-                SME
+    <DashboardLayout
+      activeNav={activeSection}
+      onNavigate={setActiveSection}
+      breadcrumbs={breadcrumbs}
+      userName={displayName}
+      userRole={userRole}
+      onLogout={handleLogout}
+      notificationsCount={notifications}
+      onClearNotifications={() => {
+        setNotifications(0);
+        pushToast({ variant: 'info', title: 'Notifications cleared', message: 'You are all caught up.' });
+      }}
+      onOmniSubmit={(prompt) => {
+        if (!token) {
+          pushToast({ variant: 'info', title: 'Sign in required', message: 'Please sign in to use the Planner.' });
+          goToSignIn();
+          return;
+        }
+
+        apiPost('/planner/query', { prompt })
+          .then((res) => {
+            setLatestAi(res);
+            pushToast({ variant: 'success', title: 'Planner response', message: 'Analysis is ready.' });
+            if (Array.isArray(res?.suggested_actions) && res.suggested_actions.length > 0) {
+              pushToast({ variant: 'info', title: 'Approval queued', message: 'Check Pending Human Approvals.' });
+            }
+          })
+          .catch((e) => {
+            pushToast({ variant: 'warning', title: 'Planner failed', message: e?.message || 'Request failed' });
+          });
+      }}
+    >
+      <ToastHost toasts={toasts} onDismiss={dismissToast} />
+
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={pageKey}
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: 10 }}
+          transition={{ duration: 0.28, ease: 'easeOut' }}
+        >
+          {!token && activeSection !== 'home' ? (
+            <div className="rounded-xl border border-border/40 bg-surface/10 p-5 shadow-sm">
+              <div className="text-lg font-semibold text-text">Sign in required</div>
+              <div className="mt-2 text-sm text-muted">
+                Connect your account to access this module.
               </div>
-              <div className="dashboard-sidebarTitle">SME System</div>
-            </div>
-
-            <nav className="dashboard-nav">
-              <button
-                className={
-                  activeSection === 'dashboard'
-                    ? 'dashboard-navBtn dashboard-navBtn--active'
-                    : 'dashboard-navBtn'
-                }
-                onClick={() => setActiveSection('dashboard')}
-                type="button"
-              >
-                Dashboard
-              </button>
-              <button
-                className={
-                  activeSection === 'service'
-                    ? 'dashboard-navBtn dashboard-navBtn--active'
-                    : 'dashboard-navBtn'
-                }
-                onClick={() => setActiveSection('service')}
-                type="button"
-              >
-                Service
-              </button>
-              <button
-                className={
-                  activeSection === 'ai'
-                    ? 'dashboard-navBtn dashboard-navBtn--active'
-                    : 'dashboard-navBtn'
-                }
-                onClick={() => setActiveSection('ai')}
-                type="button"
-              >
-                AI Assistant
-              </button>
-              <button
-                className={
-                  activeSection === 'profile'
-                    ? 'dashboard-navBtn dashboard-navBtn--active'
-                    : 'dashboard-navBtn'
-                }
-                onClick={() => setActiveSection('profile')}
-                type="button"
-              >
-                Profile
-              </button>
-            </nav>
-          </div>
-
-          <div className="dashboard-sidebarBottom">
-            {user ? (
-              <div className="dashboard-sidebarUser">
-                <div className="dashboard-sidebarUserRow">
-                  <div className="dashboard-avatar" aria-hidden="true">
-                    {(user.name || user.email || '?').slice(0, 1).toUpperCase()}
-                  </div>
-                  <div className="dashboard-sidebarUserMeta">
-                    <div className="dashboard-sidebarUserName">{user.name}</div>
-                    <div className="dashboard-sidebarUserEmail">{user.email}</div>
-                  </div>
-                </div>
-                <div className="dashboard-profileBadges">
-                  {verificationBadge}
-                  {user.auth_provider && (
-                    <span className="dashboard-badge">{user.auth_provider}</span>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <div className="dashboard-sidebarUser">
-                <div className="dashboard-sidebarUserName">Guest</div>
-                <div className="dashboard-sidebarUserEmail">Sign in to continue</div>
-              </div>
-            )}
-          </div>
-        </aside>
-
-        <main className="dashboard-main">
-          <header className="dashboard-topbar">
-            <div className="dashboard-title">
-              <h1>{sectionTitle}</h1>
-              {user && activeSection === 'dashboard' && (
-                <div className="dashboard-subtitle">Welcome back, {user.name}</div>
-              )}
-            </div>
-
-            <div className="dashboard-topbarActions">
-              <button
-                className="dashboard-primaryBtn"
-                type="button"
-                onClick={registerBusiness}
-              >
-                Register your business
-              </button>
-              {token ? (
-                <button onClick={handleLogout} className="logout-btn">
-                  Logout
-                </button>
-              ) : (
-                <button onClick={goToSignIn} className="logout-btn">
+              <div className="mt-4">
+                <RippleButton
+                  type="button"
+                  onClick={goToSignIn}
+                  className="rounded-xl bg-primary/20 px-4 py-2.5 text-sm font-semibold text-text hover:bg-primary/25 border border-primary/30"
+                >
                   Sign In
-                </button>
-              )}
-            </div>
-          </header>
-
-          {notice && (
-            <div className="dashboard-content">
-              <div className="dashboard-notice">{notice}</div>
-            </div>
-          )}
-
-          {!token && activeSection === 'dashboard' && (
-            <div className="dashboard-content">
-              <div className="user-card">
-                <h2>Account Setup</h2>
-                <div className="user-info">
-                  <p>
-                    {notice ||
-                      'Please verify your email (if required), then sign in to access your full dashboard.'}
-                  </p>
-                </div>
+                </RippleButton>
               </div>
             </div>
-          )}
+          ) : null}
 
-          {user && activeSection === 'dashboard' && (
-            <div className="dashboard-content">
-              <div className="dashboard-sectionHeader">
-                <h2>Subscription</h2>
-                <div className="dashboard-sectionSub">
-                  Choose the plan that fits your business.
-                </div>
-              </div>
-
-              <div className="dashboard-plans">
-                <div className="dashboard-planCard">
-                  <div className="dashboard-planTop">
-                    <div className="dashboard-planName">Basic</div>
-                    <div className="dashboard-planTag">Starter</div>
-                  </div>
-                  <div className="dashboard-planBody">
-                    <div className="dashboard-planLine">Core dashboard access</div>
-                    <div className="dashboard-planLine">Email support</div>
-                    <div className="dashboard-planLine">Limited AI assistance</div>
-                  </div>
-                </div>
-
-                <div className="dashboard-planCard dashboard-planCard--featured">
-                  <div className="dashboard-planTop">
-                    <div className="dashboard-planName">Standard</div>
-                    <div className="dashboard-planTag">Recommended</div>
-                  </div>
-                  <div className="dashboard-planBody">
-                    <div className="dashboard-planLine">All Basic features</div>
-                    <div className="dashboard-planLine">Business tools access</div>
-                    <div className="dashboard-planLine">Priority support</div>
-                  </div>
-                </div>
-
-                <div className="dashboard-planCard">
-                  <div className="dashboard-planTop">
-                    <div className="dashboard-planName">Premium</div>
-                    <div className="dashboard-planTag">Advanced</div>
-                  </div>
-                  <div className="dashboard-planBody">
-                    <div className="dashboard-planLine">All Standard features</div>
-                    <div className="dashboard-planLine">Full AI assistant access</div>
-                    <div className="dashboard-planLine">Dedicated onboarding</div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="dashboard-grid">
-                <div className="user-card">
-                  <div className="dashboard-profileHeader">
-                    <div className="dashboard-avatar" aria-hidden="true">
-                      {(user.name || user.email || '?').slice(0, 1).toUpperCase()}
-                    </div>
-                    <div className="dashboard-profileMeta">
-                      <h2 className="dashboard-profileTitle">User Profile</h2>
-                      <div className="dashboard-profileBadges">
-                        {verificationBadge}
-                        {user.auth_provider && (
-                          <span className="dashboard-badge">{user.auth_provider}</span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="user-info">
-                    <p>
-                      <strong>Name:</strong> {user.name}
-                    </p>
-                    <p>
-                      <strong>Email:</strong> {user.email}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="stat-card">
-                  <h3>Quick Stats</h3>
-                  <div className="stat-item">
-                    <span className="stat-label">Account Status</span>
-                    <span className="stat-value">Active</span>
-                  </div>
-                  <div className="stat-item">
-                    <span className="stat-label">Verification</span>
-                    <span className="stat-value">
-                      {user.is_verified ? 'Complete' : 'Pending'}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="actions-section">
-                <h3>Quick Actions</h3>
-                <div className="action-buttons">
-                  <button className="action-btn">View Inventory</button>
-                  <button className="action-btn">Financial Report</button>
-                  <button className="action-btn">Communications</button>
-                  <button className="action-btn">Settings</button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {activeSection !== 'dashboard' && (
-            <div className="dashboard-content">
-              <div className="user-card">
-                <h2>{sectionTitle}</h2>
-                <div className="user-info">
-                  {activeSection === 'service' ? (
-                    <>
-                      {business ? (
-                        <>
-                          <p><strong>Business:</strong> {business.name}</p>
-                          {business.industry && <p><strong>Industry:</strong> {business.industry}</p>}
-                          {business.country && <p><strong>Country:</strong> {business.country}</p>}
-                        </>
-                      ) : (
-                        <form onSubmit={submitBusiness} className="dashboard-form">
-                          <label className="dashboard-label">
-                            Business name
-                            <input
-                              className="dashboard-input"
-                              value={businessName}
-                              onChange={(e) => setBusinessName(e.target.value)}
-                              required
-                            />
-                          </label>
-
-                          <label className="dashboard-label">
-                            Industry (optional)
-                            <input
-                              className="dashboard-input"
-                              value={businessIndustry}
-                              onChange={(e) => setBusinessIndustry(e.target.value)}
-                            />
-                          </label>
-
-                          <label className="dashboard-label">
-                            Country (optional)
-                            <input
-                              className="dashboard-input"
-                              value={businessCountry}
-                              onChange={(e) => setBusinessCountry(e.target.value)}
-                            />
-                          </label>
-
-                          {businessError && <div className="dashboard-error">{businessError}</div>}
-
-                          <button className="dashboard-primaryBtn" type="submit" disabled={businessLoading}>
-                            {businessLoading ? 'Registering…' : 'Register business'}
-                          </button>
-                        </form>
-                      )}
-                    </>
-                  ) : (
-                    <p>This section will be connected next.</p>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-        </main>
-      </div>
-    </div>
+          {activeSection === 'home' ? <Home onToast={pushToast} token={token} latestAi={latestAi} /> : null}
+          {activeSection === 'ai' ? <AiSection uiLoading={uiLoading} /> : null}
+          {activeSection === 'planner' ? <PlannerWidget /> : null}
+          {activeSection === 'finance' ? <FinanceSection uiLoading={uiLoading} /> : null}
+          {activeSection === 'inventory' ? <InventorySection uiLoading={uiLoading} /> : null}
+          {activeSection === 'comms' ? <CommsSection uiLoading={uiLoading} onToast={pushToast} /> : null}
+          {activeSection === 'admin' ? <AdminSection uiLoading={uiLoading} /> : null}
+          {activeSection === 'overview' ? (
+            <OverviewSection
+              user={user}
+              uiLoading={uiLoading}
+              onSelectPlan={handleSelectPlan}
+              selectingPlan={selectingPlan}
+              currentPlan={currentPlan}
+            />
+          ) : null}
+          {activeSection === 'settings' ? (
+            <SettingsSection
+              theme={theme}
+              setTheme={setTheme}
+              resolvedTheme={resolvedTheme}
+              user={user}
+              token={token}
+              uiLoading={uiLoading}
+              onUserUpdated={(nextUser) => setUser(nextUser)}
+              pushToast={pushToast}
+            />
+          ) : null}
+        </motion.div>
+      </AnimatePresence>
+    </DashboardLayout>
   );
 }

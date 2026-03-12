@@ -12,6 +12,18 @@ SECRET_KEY = os.getenv("SECRET_KEY") or "your-secret-key-change-this-in-producti
 ALGORITHM = os.getenv("ALGORITHM") or "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES") or "30")
 
+_INSECURE_DEFAULTS = (
+	"your-secret-key-change-this-in-production",
+	"secret",
+	"changeme",
+	"password",
+)
+if SECRET_KEY.lower() in _INSECURE_DEFAULTS or len(SECRET_KEY) < 32:
+	raise RuntimeError(
+		"SECRET_KEY is insecure or too short (min 32 chars). "
+		"Set a strong SECRET_KEY in backend/.env before starting the server."
+	)
+
 EMAIL_USER = os.getenv("EMAIL_USER") or ""
 EMAIL_PASS = os.getenv("EMAIL_PASS") or ""
 
