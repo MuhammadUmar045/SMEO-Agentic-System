@@ -8,24 +8,19 @@ load_dotenv(dotenv_path=ENV_PATH)
 
 MONGO_URL = os.getenv("MONGO_URL") or "mongodb://localhost:27017"
 MONGO_DB_NAME = os.getenv("MONGO_DB_NAME") or "myapp"
-SECRET_KEY = os.getenv("SECRET_KEY") or "your-secret-key-change-this-in-production"
+SECRET_KEY = os.getenv("SECRET_KEY")
 ALGORITHM = os.getenv("ALGORITHM") or "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES") or "30")
 
-_INSECURE_DEFAULTS = (
-	"your-secret-key-change-this-in-production",
-	"secret",
-	"changeme",
-	"password",
-)
-if SECRET_KEY.lower() in _INSECURE_DEFAULTS or len(SECRET_KEY) < 32:
-	raise RuntimeError(
-		"SECRET_KEY is insecure or too short (min 32 chars). "
-		"Set a strong SECRET_KEY in backend/.env before starting the server."
-	)
-
 EMAIL_USER = os.getenv("EMAIL_USER") or ""
 EMAIL_PASS = os.getenv("EMAIL_PASS") or ""
+FRONTEND_URL = os.getenv("FRONTEND_URL") or "http://localhost:3000"
+BACKEND_URL = os.getenv("BACKEND_URL") or "http://localhost:8001"
+GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID") or ""
+GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET") or ""
+
+if not SECRET_KEY:
+	raise RuntimeError("SECRET_KEY is required. Set it in backend/.env")
 
 if not MONGO_URL:
 	raise RuntimeError("MONGO_URL is not set. Add it to backend/.env")
@@ -33,6 +28,6 @@ if not MONGO_URL:
 # Common Atlas mistake: leaving the placeholder in the connection string.
 if "<db_password>" in MONGO_URL or "<password>" in MONGO_URL:
 	raise RuntimeError(
-		"MONGO_URL contains a password placeholder (<db_password>/<password>). "
-		"Replace it with your real MongoDB Atlas database user password (URL-encode special characters)."
+		"MONGO_URL contains a placeholder password (for example <db_password>). "
+		"Replace it with a real password in backend/.env."
 	)

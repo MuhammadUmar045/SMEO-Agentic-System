@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import './LandingPage.css';
 import './Auth.css';
+import { API_BASE_URL } from '../lib/api';
 
 export default function SignIn() {
   const [email, setEmail] = useState('');
@@ -14,7 +15,7 @@ export default function SignIn() {
     setError('');
 
     try {
-      const res = await fetch('http://localhost:8000/auth/login', {
+      const res = await fetch(`${API_BASE_URL}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
@@ -33,7 +34,7 @@ export default function SignIn() {
 
   const googleSignIn = () => {
     // start OAuth flow in same tab so backend can redirect to frontend
-    window.location.href = 'http://localhost:8000/auth/google/login';
+    window.location.href = `${API_BASE_URL}/auth/google/login`;
   };
 
   return (

@@ -4,10 +4,9 @@ pymongo
 python-jose
 passlib[argon2]
 python-dotenv
-requests
 email-validator
 authlib
 python-multipart
 httpx
 itsdangerous
-slowapi
+requests
